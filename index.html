@@ -1583,7 +1583,7 @@ function exportMapPNG(){
 }
 function exportMapJSON(){const m=M.cur;if(!m)return;download(fname(m.name,'.json'),JSON.stringify({forgia:1,type:'map',map:mapDoc(m)}));}
 function exportCampaign(){
-  download('campagna-forgia.json',JSON.stringify({forgia:1,type:'campaign',exportedAt:new Date().toISOString(),monsters:S.monsters,items:S.items,scenes:S.scenes,maps:libList()}));
+  download(fname('campagna '+(S.camp?S.camp.name:'forgia'),'.json'),JSON.stringify({forgia:1,type:'campaign',exportedAt:new Date().toISOString(),monsters:S.monsters,items:S.items,scenes:S.scenes,maps:libList()}));
 }
 const S_=(v,n=500)=>typeof v==='string'?v.slice(0,n):'';
 const N_=(v,d=0)=>(v!==null&&v!==''&&Number.isFinite(+v))?+v:d;
@@ -1645,11 +1645,11 @@ function importFile(){
 }
 
 /* ---------- archivio locale (pagina esportata, aperta fuori da Claude) ---------- */
-function localDb(){
+function localDb(key='forgia:v1'){
   let store={};
-  try{store=JSON.parse(localStorage.getItem('forgia:v1')||'{}')||{};}catch(e){store={};}
+  try{store=JSON.parse(localStorage.getItem(key)||'{}')||{};}catch(e){store={};}
   const subs=new Set();
-  const save=()=>{try{localStorage.setItem('forgia:v1',JSON.stringify(store));}catch(e){}};
+  const save=()=>{try{localStorage.setItem(key,JSON.stringify(store));}catch(e){}};
   const colOf=p=>p.slice(0,p.lastIndexOf('/'));
   const dsnap=p=>({id:p.slice(p.lastIndexOf('/')+1),exists:p in store,data:()=>p in store?cl(store[p]):undefined});
   const merge=(a,b)=>{const o=Object.assign({},a);for(const [k,v] of Object.entries(b)){o[k]=(obj(v)&&obj(o[k]))?merge(o[k],v):v;}return o;};
@@ -1879,11 +1879,49 @@ function myUid(){
   try{localStorage.setItem('forgia:uid',u);}catch(e){}
   return u;
 }
+
+/* ---------- campagne (più avventure separate nello stesso browser) ---------- */
+const CK='forgia:camps';
+function saveCamps(a){try{localStorage.setItem(CK,JSON.stringify(a));}catch(e){toast('Non riesco a salvare l’elenco delle campagne.');}}
+function getCamps(){
+  let a=[];try{a=JSON.parse(localStorage.getItem(CK)||'[]');}catch(e){}
+  a=(Array.isArray(a)?a:[]).filter(c=>obj(c)&&typeof c.key==='string'&&/^forgia:[A-Za-z0-9:_-]{1,40}$/.test(c.key)).map(c=>({id:S_(c.id,20)||rid(),name:S_(c.name,60)||'Campagna',key:c.key,ts:+c.ts||0}));
+  if(!a.length){try{if(localStorage.getItem('forgia:v1')){a=[{id:'v1',name:'La mia campagna',key:'forgia:v1',ts:Date.now()}];saveCamps(a);}}catch(e){}}
+  return a;
+}
+function showCampaigns(){
+  const camps=getCamps();
+  const open=c=>{c.ts=Date.now();saveCamps(camps);S.camp=c;S.role='dm';boot();};
+  const nm=h('input',{class:'in',style:'flex:1 1 180px;width:auto',placeholder:'Nome della nuova campagna',maxlength:'60','aria-label':'Nome della nuova campagna'});
+  const create=()=>{const c={id:rid(),name:nm.value.trim()||'Nuova campagna',key:'forgia:c:'+rid(),ts:Date.now()};camps.push(c);open(c);};
+  nm.addEventListener('keydown',e=>{if(e.key==='Enter')create();});
+  const rows=camps.slice().sort((a,b)=>b.ts-a.ts).map(c=>{
+    const title=h('strong',{class:'grow'},c.name),box=h('div',{class:'row',style:'margin:0'});
+    const del=h('button',{class:'btn sm danger',onclick:()=>{
+      if(del.dataset.arm!=='1'){del.dataset.arm='1';del.textContent='Conferma: elimina per sempre';return;}
+      try{localStorage.removeItem(c.key);}catch(e){}
+      saveCamps(camps.filter(x=>x.id!==c.id));showCampaigns();
+    }},'Elimina');
+    const ren=h('button',{class:'btn sm',onclick:()=>{
+      const i=h('input',{class:'in',value:c.name,maxlength:'60','aria-label':'Nuovo nome',style:'flex:1 1 160px;width:auto'});
+      const save=()=>{c.name=i.value.trim()||c.name;saveCamps(camps);showCampaigns();};
+      i.addEventListener('keydown',e=>{if(e.key==='Enter')save();});
+      box.replaceChildren(i,h('button',{class:'btn sm primary',onclick:save},'Salva'));i.focus();i.select();
+    }},'Rinomina');
+    box.replaceChildren(title,h('span',{class:'muted'},c.ts?new Date(c.ts).toLocaleDateString('it-IT'):''),h('button',{class:'btn sm primary',onclick:()=>open(c)},'Apri'),ren,del);
+    return h('div',{class:'card',style:'padding:12px'},box);
+  });
+  $('#app').replaceChildren(h('div',{class:'card landing'},
+    h('h2',{},'Le tue campagne'),
+    camps.length?h('div',{class:'stack',style:'gap:8px'},rows):h('p',{class:'muted',style:'margin:0'},'Nessuna campagna ancora. Creane una: ogni campagna ha le sue scene, i suoi mostri, le sue mappe e i suoi giocatori.'),
+    h('div',{class:'row',style:'margin:0'},nm,h('button',{class:'btn primary',onclick:create},ic('plus',16),'Nuova campagna')),
+    h('div',{class:'row',style:'margin:0'},h('button',{class:'btn',onclick:showLanding},'Indietro'))));
+}
 function showLanding(){
   $('#app').replaceChildren(h('div',{class:'card landing'},
     h('div',{class:'brand'},h('span',{class:'mark'},ic('d20',30)),h('h1',{},'Forgia dei Dungeon')),
     h('p',{class:'muted',style:'margin:0'},'Costruisci avventure di D&D 5e e giocale a distanza. Funziona nel browser, senza account e senza server.'),
-    h('button',{class:'btn primary',onclick:()=>{S.role='dm';boot();}},ic('scroll',18),'Sono il Dungeon Master'),
+    h('button',{class:'btn primary',onclick:showCampaigns},ic('scroll',18),'Sono il Dungeon Master'),
     h('button',{class:'btn',onclick:showJoin},ic('users',18),'Sono un giocatore')));
 }
 function showJoin(){
@@ -1924,7 +1962,8 @@ function buildShell(){
       h('div',{class:'head-row'},
         h('div',{class:'brand'},h('span',{class:'mark'},ic('d20',30)),h('h1',{},'Forgia dei Dungeon')),
         h('span',{class:'role '+(S.isDM?'dm':'pg')},S.isDM?'Dungeon Master':'Giocatore'),
-        S.local?h('span',{class:'tag',title:'I dati restano in questo browser'},'Modalità locale'):(S.role==='guest'?h('span',{class:'tag cool'},'Collegato al DM'):null),
+        S.local?h('span',{class:'tag',title:'Campagna salvata in questo browser'},S.camp?S.camp.name:'Modalità locale'):(S.role==='guest'?h('span',{class:'tag cool'},'Collegato al DM'):null),
+        S.local?h('button',{class:'btn sm',title:'Cambia campagna o creane una nuova',onclick:()=>location.reload()},ic('scroll',16),h('span',{class:'lbl'},'Campagne')):null,
         S.isDM?h('button',{class:'btn sm',title:'Salva tutta la campagna in un file',onclick:exportCampaign},ic('download',16),h('span',{class:'lbl'},'Esporta')):null,
         S.isDM?h('button',{class:'btn sm',title:'Carica una campagna salvata',onclick:importFile},ic('upload',16),h('span',{class:'lbl'},'Importa')):null,
         themeBtn,h('span',{id:'status'})),
@@ -1964,7 +2003,7 @@ async function start(){
     S.p2pLink.onclose=()=>{setStatus('Connessione interrotta');toast('Il DM si è disconnesso. Ricarica la pagina per ricollegarti.');};
   }else{
     /* pagina esportata e aperta come file: funziona da sola, con i dati salvati nel browser */
-    S.local=true;S.isDM=true;S.uid='local';S.db=localDb();
+    S.local=true;S.isDM=true;S.uid='local';S.db=localDb(S.camp?S.camp.key:'forgia:v1');
   }
   if(S.isDM)S.enc=emptyEnc();
   buildShell();renderLast();
