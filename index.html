@@ -1680,6 +1680,18 @@ function localDb(key='forgia:v1'){
 
 /* ---------- gioco online diretto tra browser (WebRTC, senza server) ---------- */
 const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+function getIce(){
+  let extra=[];
+  try{
+    const a=JSON.parse(localStorage.getItem('forgia:ice')||'[]');
+    if(Array.isArray(a))extra=a.filter(x=>obj(x)).map(x=>{
+      const u=[].concat(x.urls||x.url||[]).filter(v=>typeof v==='string'&&/^(stun|turn|turns):/.test(v));
+      if(!u.length)return null;
+      const o={urls:u};if(typeof x.username==='string')o.username=x.username;if(typeof x.credential==='string')o.credential=x.credential;return o;
+    }).filter(Boolean);
+  }catch(e){}
+  return ICE.iceServers.concat(extra);
+}
 async function pack(obj){
   const s=JSON.stringify(obj);let bytes=new TextEncoder().encode(s),tag='p';
   if(window.CompressionStream){
@@ -1779,13 +1791,14 @@ async function hostOp(peer,m,link){
 async function newInvite(){
   if(S.inv)closeInvite();
   if(typeof RTCPeerConnection==='undefined'){toast('Questo browser non supporta il collegamento diretto.');return;}
-  const pc=new RTCPeerConnection(ICE),dc=pc.createDataChannel('forgia');
+  const pc=new RTCPeerConnection({iceServers:getIce()}),dc=pc.createDataChannel('forgia');
   S.pcs=S.pcs||[];S.pcs.push(pc);
   const inv={pc,dc,offer:'',state:'prep'};S.inv=inv;hostServe(dc);renderInvite();
   pc.onconnectionstatechange=()=>{if(S.inv===inv&&(pc.connectionState==='failed')){inv.state='failed';renderInvite();}};
   try{
     await pc.setLocalDescription(await pc.createOffer());await gathered(pc);
     if(S.inv!==inv)return;
+    inv.types=[...new Set((pc.localDescription.sdp.match(/ typ (host|srflx|relay)/g)||[]).map(x=>x.slice(5)))];
     inv.offer=await pack({v:1,sdp:pc.localDescription});inv.state='offer';renderInvite();
   }catch(e){inv.state='failed';renderInvite();}
 }
@@ -1793,6 +1806,7 @@ async function acceptAnswer(code){
   const inv=S.inv;if(!inv)return;
   const a=await unpack(code);
   await inv.pc.setRemoteDescription(a.sdp);inv.state='wait';renderInvite();
+  setTimeout(()=>{if(S.inv===inv&&inv.state==='wait'){inv.state='slow';renderInvite();}},25000);
 }
 function closeInvite(){if(S.inv){try{S.inv.pc.close();}catch(e){}S.inv=null;renderInvite();}}
 async function copyBox(el){
@@ -1811,29 +1825,57 @@ function renderInvite(){
   const b=S.invBox;if(!b)return;const inv=S.inv;
   if(!inv){b.replaceChildren();return;}
   if(inv.state==='prep'){b.replaceChildren(h('p',{class:'muted'},'Preparo il codice…'));return;}
-  if(inv.state==='failed'){b.replaceChildren(h('div',{class:'notice'},'Collegamento non riuscito. Alcune reti aziendali o mobili bloccano il collegamento diretto. Prova con un nuovo invito.'),h('div',{class:'tools',style:'margin-top:8px'},h('button',{class:'btn sm',onclick:closeInvite},'Chiudi')));return;}
+  if(inv.state==='failed'){b.replaceChildren(h('div',{class:'notice'},'Collegamento non riuscito. Il collegamento diretto non passa se una delle due connessioni condivide l’indirizzo con altri utenti (succede spesso anche a casa) o ha un router restrittivo. Prova con un nuovo invito. Se ripete, imposta un server di rilancio qui sotto.'),h('div',{class:'tools',style:'margin-top:8px'},h('button',{class:'btn sm',onclick:closeInvite},'Chiudi')));return;}
   const o=h('textarea',{class:'in codebox',rows:'3',readonly:true,'aria-label':'Codice di invito'},inv.offer);
   const a=h('textarea',{class:'in codebox',rows:'3',placeholder:'Incolla qui il codice di risposta del giocatore','aria-label':'Codice di risposta'});
+  const ty=inv.types||[],waiting=inv.state==='wait'||inv.state==='slow';
+  const diag=ty.includes('relay')?h('p',{class:'muted hint',style:'margin:0'},'Rilancio attivo: dovrebbe collegarsi anche da reti difficili.')
+    :ty.includes('srflx')?h('p',{class:'muted hint',style:'margin:0'},'Indirizzo pubblico trovato: va bene per la maggior parte delle reti di casa.')
+    :h('div',{class:'notice'},'Non ho trovato un indirizzo raggiungibile da fuori. I giocatori su altre reti non potranno collegarsi. Controlla che il browser o una VPN non blocchino WebRTC, oppure imposta un server di rilancio qui sotto.');
   b.replaceChildren(h('div',{class:'pinsp'},
+    diag,
+    inv.state==='slow'?h('div',{class:'notice'},'Ancora nessun collegamento. Controlla che il codice di risposta sia completo e che il giocatore non ne abbia generato un secondo. Se è tutto giusto, la vostra rete blocca il collegamento diretto: serve un server di rilancio (sotto).'):null,
     h('b',{},'1. Manda questo codice al giocatore'),o,
     h('div',{class:'tools'},h('button',{class:'btn sm',onclick:()=>copyBox(o)},'Copia il codice')),
     h('b',{},'2. Incolla qui la sua risposta'),a,
     h('div',{class:'tools'},
-      h('button',{class:'btn sm primary',disabled:inv.state==='wait',onclick:async()=>{try{await acceptAnswer(a.value);}catch(e){toast('Codice di risposta non valido.');}}},inv.state==='wait'?'In attesa del collegamento…':'Collega'),
+      h('button',{class:'btn sm primary',disabled:waiting,onclick:async()=>{try{await acceptAnswer(a.value);}catch(e){toast('Codice di risposta non valido.');}}},waiting?'In attesa del collegamento…':'Collega'),
       h('button',{class:'btn sm',onclick:closeInvite},'Annulla'))));
+}
+function relaySettings(){
+  let cur='';try{cur=localStorage.getItem('forgia:ice')||'';}catch(e){}
+  const ta=h('textarea',{class:'in codebox',rows:'5',placeholder:'[{"urls":"turn:…","username":"…","credential":"…"}]','aria-label':'Server di rilancio'},cur);
+  const save=()=>{
+    const t=ta.value.trim();
+    try{
+      if(!t){localStorage.removeItem('forgia:ice');toast('Server di rilancio rimosso.');return;}
+      const a=JSON.parse(t);if(!Array.isArray(a)||!a.length)throw 0;
+      localStorage.setItem('forgia:ice',JSON.stringify(a));
+      const n=getIce().length-ICE.iceServers.length;
+      toast(n?'Server di rilancio salvato. Crea un nuovo invito.':'Nessun server valido nell’elenco.');
+    }catch(e){toast('Formato non valido: incolla l’elenco in JSON.');}
+  };
+  return h('details',{class:'sec',style:'margin-top:12px'},h('summary',{},'I giocatori non riescono a collegarsi?'),
+    h('p',{class:'muted hint',style:'margin:0'},'Il collegamento diretto fallisce quando la connessione di casa condivide l’indirizzo con altri clienti del provider (CGNAT) o ha un router restrittivo. In quel caso serve un server di rilancio (TURN) che faccia da ponte. Basta configurarlo qui sul tuo computer: i giocatori non devono fare nulla.'),
+    h('ol',{class:'muted hint',style:'margin:0;padding-left:1.2em'},
+      h('li',{},'Crea un account gratuito su metered.ca (Open Relay, 20 GB al mese) e copia l’elenco “iceServers” che ti restituisce l’indirizzo https://TUO-NOME.metered.live/api/v1/turn/credentials?apiKey=LA-TUA-CHIAVE.'),
+      h('li',{},'Incollalo qui sotto e premi Salva.'),
+      h('li',{},'Crea un nuovo invito: se nel riquadro compare “Rilancio attivo”, funziona.')),
+    ta,h('div',{class:'tools'},h('button',{class:'btn sm primary',onclick:save},'Salva'),h('button',{class:'btn sm',onclick:()=>{ta.value='';save();}},'Rimuovi')));
 }
 function peersPanel(){
   if(!S.peersEl){
-    S.peersList=h('div',{class:'stack',style:'gap:6px'});S.invBox=h('div',{});
+    S.peersList=h('div',{class:'stack',style:'gap:6px'});S.invBox=h('div',{});S.roomBox=h('div',{});
     S.peersEl=h('section',{class:'card'},
-      h('div',{class:'row'},h('h2',{class:'grow'},'Gioca online'),h('button',{class:'btn teal',onclick:newInvite},ic('link',16),'Invita un giocatore')),
-      h('p',{class:'muted',style:'margin:0 0 10px'},'Collegamento diretto tra browser, senza server né account. Tu tieni aperta questa pagina. Ogni giocatore apre la stessa pagina, sceglie “Sono un giocatore” e vi scambiate due codici da incollare. Per i giocatori successivi ripeti l’invito.'),
-      S.peersList,S.invBox);
-    renderInvite();
+      h('div',{class:'row'},h('h2',{class:'grow'},'Gioca online')),
+      S.roomBox,S.peersList,
+      h('details',{class:'sec'},h('summary',{},'Invito manuale (senza servizio di collegamento)'),
+        h('p',{class:'muted hint',style:'margin:0'},'Se la stanza non funziona, genera un invito per un singolo giocatore e scambiatevi due codici da incollare.'),
+        h('div',{class:'tools'},h('button',{class:'btn sm teal',onclick:newInvite},ic('link',16),'Invita un giocatore')),S.invBox),relaySettings());
+    renderInvite();renderRoom();
   }
   renderPeers();return S.peersEl;
 }
-
 /* lato giocatore: stesso archivio, ma le richieste passano dal DM */
 function remoteDb(link){
   let n=0;const subs={},pend={};
@@ -1868,7 +1910,7 @@ function remoteDb(link){
 }
 async function joinWith(code){
   const o=await unpack(code);
-  const pc=new RTCPeerConnection(ICE);
+  const pc=new RTCPeerConnection({iceServers:getIce()});
   const dcp=new Promise(res=>{pc.ondatachannel=e=>res(e.channel);});
   await pc.setRemoteDescription(o.sdp);await pc.setLocalDescription(await pc.createAnswer());await gathered(pc);
   return {pc,dcp,ans:await pack({v:1,sdp:pc.localDescription})};
@@ -1885,7 +1927,7 @@ const CK='forgia:camps';
 function saveCamps(a){try{localStorage.setItem(CK,JSON.stringify(a));}catch(e){toast('Non riesco a salvare l’elenco delle campagne.');}}
 function getCamps(){
   let a=[];try{a=JSON.parse(localStorage.getItem(CK)||'[]');}catch(e){}
-  a=(Array.isArray(a)?a:[]).filter(c=>obj(c)&&typeof c.key==='string'&&/^forgia:[A-Za-z0-9:_-]{1,40}$/.test(c.key)).map(c=>({id:S_(c.id,20)||rid(),name:S_(c.name,60)||'Campagna',key:c.key,ts:+c.ts||0}));
+  a=(Array.isArray(a)?a:[]).filter(c=>obj(c)&&typeof c.key==='string'&&/^forgia:[A-Za-z0-9:_-]{1,40}$/.test(c.key)).map(c=>({id:S_(c.id,20)||rid(),name:S_(c.name,60)||'Campagna',key:c.key,ts:+c.ts||0,room:S_(c.room,40),roomOn:!!c.roomOn}));
   if(!a.length){try{if(localStorage.getItem('forgia:v1')){a=[{id:'v1',name:'La mia campagna',key:'forgia:v1',ts:Date.now()}];saveCamps(a);}}catch(e){}}
   return a;
 }
@@ -1924,29 +1966,139 @@ function showLanding(){
     h('button',{class:'btn primary',onclick:showCampaigns},ic('scroll',18),'Sono il Dungeon Master'),
     h('button',{class:'btn',onclick:showJoin},ic('users',18),'Sono un giocatore')));
 }
+/* ---- stanza con codice: i giocatori entrano e escono quando vogliono ---- */
+const SIG=(()=>{try{return localStorage.getItem('forgia:sig');}catch(e){return null;}})()||'https://ntfy.sh/';
+function sigSub(topic,onmsg,onopen,onerr){
+  const es=new EventSource(SIG+topic+'/sse');
+  es.onopen=()=>{if(onopen)onopen();};
+  es.onerror=()=>{if(onerr)onerr();};
+  es.onmessage=e=>{
+    let ev;try{ev=JSON.parse(e.data);}catch(_){return;}
+    if(!ev||ev.event!=='message')return;
+    let m;try{m=JSON.parse(ev.message);}catch(_){return;}
+    if(obj(m))onmsg(m,ev);
+  };
+  return es;
+}
+const sigPub=(topic,o)=>fetch(SIG+topic,{method:'POST',body:JSON.stringify(o)}).then(r=>{if(!r.ok)throw new Error('sig');});
+const roomTopic=c=>'forgia-'+String(c||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function newRoomCode(){
+  const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';
+  crypto.getRandomValues(new Uint8Array(14)).forEach(x=>{s+=a[x%a.length];});
+  return s.slice(0,4)+'-'+s.slice(4,9)+'-'+s.slice(9,14);
+}
+function persistCamp(){
+  const c=S.camp;if(!c)return;
+  const a=getCamps(),i=a.findIndex(x=>x.id===c.id);
+  if(i>=0){a[i].room=c.room||'';a[i].roomOn=!!c.roomOn;saveCamps(a);}
+}
+function keepPc(pc){
+  S.pcs=S.pcs||[];S.pcs.push(pc);
+  pc.addEventListener('connectionstatechange',()=>{if(pc.connectionState==='closed'||pc.connectionState==='failed'){S.pcs=S.pcs.filter(x=>x!==pc);try{pc.close();}catch(e){}}});
+}
+function stopRoomSock(){if(S.roomEs){try{S.roomEs.close();}catch(e){}S.roomEs=null;}}
+function startRoom(){
+  const c=S.camp;if(!c||typeof RTCPeerConnection==='undefined')return;
+  if(!c.room)c.room=newRoomCode();
+  c.roomOn=true;persistCamp();stopRoomSock();
+  const topic=roomTopic(c.room),seen=new Set();
+  S.roomSt='connecting';
+  S.roomEs=sigSub(topic,async(m,ev)=>{
+    if(m.t!=='o'||typeof m.id!=='string'||m.id.length>30||seen.has(m.id))return;
+    if(Date.now()/1000-(+ev.time||0)>120)return;
+    seen.add(m.id);
+    try{
+      const o=await unpack(m.d),pc=new RTCPeerConnection({iceServers:getIce()});keepPc(pc);
+      pc.ondatachannel=e=>hostServe(e.channel);
+      await pc.setRemoteDescription(o.sdp);await pc.setLocalDescription(await pc.createAnswer());await gathered(pc);
+      await sigPub(topic,{t:'a',id:m.id,d:await pack({v:1,sdp:pc.localDescription})});
+      setTimeout(()=>{if(pc.connectionState!=='connected'){try{pc.close();}catch(e){}}},60000);
+    }catch(e){}
+  },()=>{S.roomSt='open';renderRoom();},()=>{S.roomSt='error';renderRoom();});
+  renderRoom();
+}
+function stopRoom(){stopRoomSock();if(S.camp){S.camp.roomOn=false;persistCamp();}S.roomSt='';renderRoom();}
+function renderRoom(){
+  const b=S.roomBox;if(!b)return;const c=S.camp;
+  if(!c||!c.roomOn){
+    b.replaceChildren(h('p',{class:'muted',style:'margin:0 0 8px'},'Apri la stanza: i giocatori entrano e escono quando vogliono con un codice, finché questa pagina resta aperta.'),h('button',{class:'btn teal',onclick:startRoom},ic('door',16),'Apri la stanza'));
+    return;
+  }
+  const st={connecting:'Mi collego…',open:'Stanza aperta',error:'Servizio di collegamento non raggiungibile'}[S.roomSt]||'';
+  const codeEl=h('input',{class:'in codebox',readonly:true,value:c.room,'aria-label':'Codice della stanza',style:'font-size:1.15rem;font-weight:700;max-width:14em;width:auto'});
+  b.replaceChildren(
+    h('div',{class:'row',style:'margin:0 0 8px'},h('span',{class:'tag '+(S.roomSt==='open'?'cool':'')},st),codeEl,h('button',{class:'btn sm',onclick:()=>copyBox(codeEl)},'Copia'),h('button',{class:'btn sm',onclick:stopRoom},'Chiudi la stanza')),
+    h('p',{class:'muted hint',style:'margin:0'},'Dai il codice ai giocatori: aprono questa stessa pagina, scelgono “Sono un giocatore” e lo inseriscono. Possono uscire e rientrare quando vogliono. Per trovarsi le pagine usano il servizio pubblico ntfy.sh, che vede solo dati di rete: il gioco passa direttamente tra i browser.'));
+}
+function guestAttach(dc,done){
+  const link=mkLink(dc);S.p2pUid=myUid();
+  link.onmsg=m=>{if(obj(m)&&m.t==='hi'){S.p2pLink=link;S.role='guest';if(done)done();boot();}};
+  const hello=()=>link.send({t:'hello',uid:S.p2pUid});
+  if(dc.readyState==='open')hello();else dc.addEventListener('open',hello);
+}
+async function joinRoom(raw){
+  const code=String(raw||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  if(code.length<10)throw new Error('codice');
+  const topic='forgia-'+code,id=rid();
+  const pc=new RTCPeerConnection({iceServers:getIce()}),dc=pc.createDataChannel('forgia');S.joinPc=pc;
+  const es=sigSub(topic,async m=>{
+    if(m.t==='a'&&m.id===id){try{await pc.setRemoteDescription((await unpack(m.d)).sdp);S.gotAnswer=true;}catch(e){}}
+  });
+  const fail=e=>{try{es.close();}catch(_){}try{pc.close();}catch(_){}throw e;};
+  try{
+    await new Promise(r=>{es.onopen=r;setTimeout(r,5000);});
+    await pc.setLocalDescription(await pc.createOffer());await gathered(pc);
+    await sigPub(topic,{t:'o',id,d:await pack({v:1,sdp:pc.localDescription})});
+  }catch(e){fail(e);}
+  await new Promise((res,rej)=>{
+    const t=setTimeout(()=>{rej(new Error('timeout'));},40000);
+    guestAttach(dc,()=>{clearTimeout(t);res();});
+  }).catch(fail);
+  try{es.close();}catch(e){}
+  S.roomCode=code;try{localStorage.setItem('forgia:room',code);}catch(e){}
+}
+async function reconnect(){
+  setStatus('Riconnessione al tavolo…');
+  for(let i=0;i<30&&!S.leaving;i++){
+    try{await joinRoom(S.roomCode);return;}catch(e){}
+    await new Promise(r=>setTimeout(r,4000));
+  }
+  if(!S.leaving){setStatus('Connessione interrotta');toast('Non riesco a ricollegarmi. Ricarica la pagina per riprovare.');}
+}
+function leaveTable(){S.leaving=true;try{localStorage.removeItem('forgia:room');}catch(e){}location.reload();}
 function showJoin(){
+  let saved='';try{saved=localStorage.getItem('forgia:room')||'';}catch(e){}
+  const room=h('input',{class:'in codebox',value:saved.length>=10?saved.slice(0,4)+'-'+saved.slice(4,9)+'-'+saved.slice(9):'',placeholder:'Codice della stanza (es. abcd-efghj-kmnpq)','aria-label':'Codice della stanza',style:'font-size:1.05rem'});
+  const msg=h('div',{});
+  const go=h('button',{class:'btn primary',onclick:async()=>{
+    go.disabled=true;msg.replaceChildren(h('p',{class:'muted',style:'margin:0'},'Entro nel tavolo…'));
+    try{await joinRoom(room.value);}
+    catch(e){go.disabled=false;msg.replaceChildren(h('div',{class:'notice'},S.gotAnswer?'Il DM ha risposto ma il collegamento diretto non si apre: la vostra rete lo blocca (succede con le connessioni che condividono l’indirizzo con altri clienti del provider). Il DM può impostare un server di rilancio dalla scheda Gruppo.':'Non trovo il DM in questa stanza. Controlla il codice e che il DM abbia aperto la stanza, poi riprova.'));S.gotAnswer=false;}
+  }},saved?'Rientra nel tavolo':'Entra');
+  room.addEventListener('keydown',e=>{if(e.key==='Enter')go.click();});
   const code=h('textarea',{class:'in codebox',rows:'4',placeholder:'Incolla qui il codice che ti ha mandato il DM','aria-label':'Codice del DM'});
   const out=h('div',{});
-  const go=h('button',{class:'btn primary',onclick:async()=>{
-    go.disabled=true;out.replaceChildren(h('p',{class:'muted'},'Preparo la risposta…'));
+  const manual=h('button',{class:'btn sm',onclick:async()=>{
+    manual.disabled=true;out.replaceChildren(h('p',{class:'muted'},'Preparo la risposta…'));
     try{
       const j=await joinWith(code.value);S.joinPc=j.pc;
+      const warn=h('div',{});let shown=false;
+      const bad=()=>{if(shown||S.role==='guest')return;shown=true;warn.replaceChildren(h('div',{class:'notice'},'Il collegamento non si apre. Controlla di aver mandato al DM il codice di risposta completo e che il DM non abbia creato un altro invito nel frattempo. Se è tutto giusto, la rete blocca il collegamento diretto: il DM può impostare un server di rilancio.'));};
+      j.pc.onconnectionstatechange=()=>{if(j.pc.connectionState==='failed')bad();};
+      setTimeout(()=>{if(S.role!=='guest')bad();},45000);
       const a=h('textarea',{class:'in codebox',rows:'3',readonly:true,'aria-label':'Codice di risposta'},j.ans);
       out.replaceChildren(h('div',{class:'pinsp'},h('b',{},'Manda questo codice al DM'),a,
         h('div',{class:'tools'},h('button',{class:'btn sm',onclick:()=>copyBox(a)},'Copia il codice')),
-        h('p',{class:'muted hint',style:'margin:0'},'Quando il DM lo incolla, il tavolo si apre da solo. Se dopo un minuto non succede nulla, ricomincia con un nuovo codice.')));
-      j.dcp.then(dc=>{
-        const link=mkLink(dc);S.p2pUid=myUid();
-        link.onmsg=m=>{if(obj(m)&&m.t==='hi'){S.p2pLink=link;S.role='guest';boot();}};
-        const hello=()=>link.send({t:'hello',uid:S.p2pUid});
-        if(dc.readyState==='open')hello();else dc.addEventListener('open',hello);
-      });
-    }catch(e){out.replaceChildren(h('div',{class:'notice'},'Codice non valido. Copialo di nuovo per intero.'));go.disabled=false;}
+        h('p',{class:'muted hint',style:'margin:0'},'Quando il DM lo incolla, il tavolo si apre da solo.'),warn));
+      j.dcp.then(dc=>guestAttach(dc));
+    }catch(e){out.replaceChildren(h('div',{class:'notice'},'Codice non valido. Copialo di nuovo per intero.'));manual.disabled=false;}
   }},'Genera risposta');
   $('#app').replaceChildren(h('div',{class:'card landing'},
     h('h2',{},'Entra nel tavolo'),
-    h('p',{class:'muted',style:'margin:0'},'Chiedi al DM il codice di invito, incollalo qui e poi rimanda al DM il codice di risposta.'),
-    code,h('div',{class:'row',style:'margin:0'},go,h('button',{class:'btn',onclick:showLanding},'Indietro')),out));
+    h('p',{class:'muted',style:'margin:0'},'Inserisci il codice della stanza che ti ha dato il DM. Puoi uscire e rientrare quando vuoi: il tuo personaggio resta al suo posto.'),
+    room,h('div',{class:'row',style:'margin:0'},go,h('button',{class:'btn',onclick:showLanding},'Indietro')),msg,
+    h('details',{class:'sec'},h('summary',{},'Il codice non funziona? Collegamento manuale'),
+      h('p',{class:'muted hint',style:'margin:0'},'Chiedi al DM un invito manuale, incollalo qui e rimanda al DM il codice di risposta.'),code,manual,out)));
 }
 
 /* ---------- guscio e avvio ---------- */
@@ -1963,6 +2115,7 @@ function buildShell(){
         h('div',{class:'brand'},h('span',{class:'mark'},ic('d20',30)),h('h1',{},'Forgia dei Dungeon')),
         h('span',{class:'role '+(S.isDM?'dm':'pg')},S.isDM?'Dungeon Master':'Giocatore'),
         S.local?h('span',{class:'tag',title:'Campagna salvata in questo browser'},S.camp?S.camp.name:'Modalità locale'):(S.role==='guest'?h('span',{class:'tag cool'},'Collegato al DM'):null),
+        S.role==='guest'?h('button',{class:'btn sm',title:'Esci dal tavolo (puoi rientrare quando vuoi)',onclick:leaveTable},ic('close',16),h('span',{class:'lbl'},'Esci')):null,
         S.local?h('button',{class:'btn sm',title:'Cambia campagna o creane una nuova',onclick:()=>location.reload()},ic('scroll',16),h('span',{class:'lbl'},'Campagne')):null,
         S.isDM?h('button',{class:'btn sm',title:'Salva tutta la campagna in un file',onclick:exportCampaign},ic('download',16),h('span',{class:'lbl'},'Esporta')):null,
         S.isDM?h('button',{class:'btn sm',title:'Carica una campagna salvata',onclick:importFile},ic('upload',16),h('span',{class:'lbl'},'Importa')):null,
@@ -2000,7 +2153,11 @@ async function start(){
   }else if(S.role==='guest'){
     /* giocatore collegato al DM con un canale diretto */
     S.isDM=false;S.uid=S.p2pUid;S.db=remoteDb(S.p2pLink);
-    S.p2pLink.onclose=()=>{setStatus('Connessione interrotta');toast('Il DM si è disconnesso. Ricarica la pagina per ricollegarti.');};
+    S.p2pLink.onclose=()=>{
+      if(S.leaving)return;
+      if(S.roomCode)reconnect();
+      else{setStatus('Connessione interrotta');toast('Il DM si è disconnesso. Ricarica la pagina per ricollegarti.');}
+    };
   }else{
     /* pagina esportata e aperta come file: funziona da sola, con i dati salvati nel browser */
     S.local=true;S.isDM=true;S.uid='local';S.db=localDb(S.camp?S.camp.key:'forgia:v1');
@@ -2057,6 +2214,7 @@ async function start(){
     },err);
   }
   if(S.tab==='tavolo')R.tavolo();
+  if(S.local&&S.camp&&S.camp.roomOn&&!S.roomEs)startRoom();
 }
 document.addEventListener('keydown',onKey);
 const boot=()=>start().catch(e=>{$('#app').replaceChildren(h('div',{class:'notice'},'Non riesco a collegarmi al tavolo: '+(e&&e.message||e)));});
