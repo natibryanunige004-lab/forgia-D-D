@@ -228,6 +228,34 @@ details.sec>*:not(summary){margin-top:8px}
   #toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
   .brand h1{font-size:1.05rem}
 }
+
+.cut{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(10vh + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) calc(10vh + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));background:#0d0c10;color:#f1ece2;text-align:center;overflow:auto;animation:cutin .5s ease both}
+.cut[hidden]{display:none}
+.cut::before,.cut::after{content:"";position:fixed;left:0;right:0;height:8vh;background:#000;z-index:1}
+.cut::before{top:0}.cut::after{bottom:0}
+.cut[data-mood=dramma]{background:radial-gradient(ellipse at 50% 30%,#3a1216,#0d0c10 70%)}
+.cut[data-mood=mistero]{background:radial-gradient(ellipse at 50% 30%,#1c2742,#0d0c10 70%)}
+.cut[data-mood=pericolo]{background:radial-gradient(ellipse at 50% 30%,#4a1a0c,#0d0c10 70%)}
+.cut[data-mood=calore]{background:radial-gradient(ellipse at 50% 30%,#4a3412,#0d0c10 70%)}
+.cut .cimg{width:min(92vw,720px);aspect-ratio:16/9;object-fit:cover;border-radius:4px;box-shadow:0 10px 40px #0009;flex:0 1 auto;min-height:0}
+.cut h2{font:600 clamp(1.4rem,4.5vw,2.2rem)/1.2 Georgia,'Times New Roman',serif;letter-spacing:.02em;margin:0;text-wrap:balance}
+.cut p{font:clamp(1.05rem,2.6vw,1.3rem)/1.6 Georgia,'Times New Roman',serif;max-width:62ch;margin:0;min-height:4.8em;white-space:pre-wrap}
+.cut .cfoot{display:flex;gap:14px;align-items:center;z-index:2}
+.cut .dots{display:flex;gap:6px}.cut .dots span{width:8px;height:8px;border-radius:50%;background:#fff3}.cut .dots span.on{background:#f1ece2}
+@keyframes cutin{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.cut{animation:none}}
+.treewrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--sunk);max-height:62vh;margin-top:12px}
+.tree{position:relative;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:24px 24px}
+.tree svg{position:absolute;left:0;top:0}
+.tnode{position:absolute;width:190px;height:64px;box-sizing:border-box;background:var(--raised);border:1px solid var(--line);border-top:4px solid var(--nc);border-radius:10px;padding:4px 8px;display:flex;flex-direction:column;gap:1px;cursor:grab;touch-action:none;user-select:none;overflow:hidden}
+.tnode b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tnode small{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tnode .tk{display:flex;align-items:center;gap:4px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--nc)}
+.tnode .bdg{margin-left:auto;background:var(--nc);color:#fff;border-radius:99px;padding:0 6px}
+.tnode[aria-selected=true]{outline:2px solid var(--accent)}
+.tnode.cur{box-shadow:0 0 0 2px var(--teal)}
+.tnode.done{opacity:.75}
+.tree.connect .tnode{cursor:crosshair}
 </style>
 
 <div class="wrap" id="app"><p class="muted" style="padding:24px 0">Connessione al tavolo…</p></div>
@@ -277,7 +305,8 @@ const prof=lv=>Math.ceil((+lv||1)/4)+1;
 const S={db:null,uid:null,isDM:false,tab:'tavolo',adv:0,secret:false,amt:5,
   chars:{},grants:{},monsters:[],items:[],scenes:[],maps:[],live:null,local:false,enc:null,table:null,rolls:[],last:null,
   pending:0,grantsReady:false,prevGids:null};
-const emptyEnc=()=>({mons:[],order:[],turn:0,round:1,scene:null});
+const emptyEnc=()=>({mons:[],order:[],turn:0,round:1,scene:null,cut:null});
+const emptyTree=()=>({nodes:[],edges:[],cur:'',start:''});
 const R={};
 const ICON={
   table:'M3 10h18M5 10v9m14-9v9M4 6h16l-1 4H5z',
@@ -308,7 +337,13 @@ const ICON={
   home:'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',
   mountain:'M3 20l6-11 4 6 3-4 5 9z',
   tree:'M12 3l6 9h-3l4 6H5l4-6H6zM12 18v3',
-  link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'
+  link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  left:'M15 5l-7 7 7 7',
+  right:'M9 5l7 7-7 7',
+  play:'M7 4l13 8-13 8z',
+  film:'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4',
+  branch:'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6M18 9c0 5-12 3-12 6',
+  spark:'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'
 };
 function ic(n,sz=18){
   const e=document.createElement('span');e.className='ic';e.setAttribute('aria-hidden','true');
@@ -414,7 +449,7 @@ function project(){
   const order=enc.order.filter(o=>o.kind==='pc'||visKeys.has(o.key)).map(o=>({key:o.key,kind:o.kind,init:o.init,
     name:o.kind==='pc'?((S.chars[o.key.slice(3)]||{}).name||o.name):o.name}));
   const act=enc.order[enc.turn];
-  return {scene:enc.scene||null,round:enc.round,active:act?act.key:null,order,
+  return {scene:enc.scene||null,cut:projCut(enc),round:enc.round,active:act?act.key:null,order,
     tokens:vis.map(m=>({uid:m.uid,name:m.name,avatar:monAvatar(m),state:hpState(m.hp,m.maxHp),conds:m.conds||[]})),ts:Date.now()};
 }
 function monAvatar(m){const lib=S.monsters.find(x=>x.id===m.mid);return avatarOf(lib||m);}
@@ -475,6 +510,9 @@ function removeMon(m){
   commit();renderTavoloDM();
 }
 function revealScene(sc){
+  const full=sc&&S.scenes.find(x=>x.id===sc.id);
+  if(full&&full.kind==='cutscene'){startCutscene(full);return;}
+  if(full&&full.mapId)enterMap(full.mapId);
   S.enc.scene=sc?{id:sc.id,title:sc.title||'Senza titolo',text:sc.readAloud||''}:null;
   commit();renderTavoloDM();if(sc)toast('Scena rivelata ai giocatori.');
 }
@@ -533,6 +571,10 @@ const SEED={
     'dardo-incantato':{name:'Dardo incantato',kind:'incantesimo',attack:null,damage:'3d4+3',dtype:'forza',desc:'Tre dardi che colpiscono automaticamente, 1° livello.'}
   },
   scenes:{
+    villaggio:{title:'Il villaggio di Valbruma',kind:'cutscene',mapId:'',frames:[
+      {title:'Sera di pioggia',text:'La strada fangosa scende verso Valbruma. Dalle finestre filtra una luce gialla, ma nessuno è in giro: i contadini hanno sprangato le porte prima del tramonto.',img:'',mood:'mistero'},
+      {title:'',text:'Un cartello storto, mezzo divorato dal muschio, indica la locanda del Cinghiale Grigio. Da lì arriva l’unico rumore del villaggio: una risata nervosa.',img:'',mood:'calore'},
+      {title:'Qualcosa vi aspetta',text:'Vi avvicinate. Sotto il vento sentite, molto lontano, un raschiare sulla pietra.',img:'',mood:'pericolo'}],readAloud:'',notes:'Esempio di cutscene: parte da sola con la mappa del villaggio.',monsters:[],loot:[],exits:[]},
     locanda:{title:'La locanda del Cinghiale Grigio',readAloud:'La pioggia batte sulle imposte. Il fuoco scoppietta e l’oste, con le mani tremanti, vi fa cenno di avvicinarvi: da tre notti si sentono rumori sotto la cantina.',notes:'Esempio. L’oste offre 50 monete d’oro per ripulire la cantina.',monsters:[],loot:[{iid:'pozione-cura'}],exits:[{label:'Scendere in cantina',to:'cripta'}]},
     cripta:{title:'La cripta sotto la cantina',readAloud:'Una scala di pietra umida scende nel buio. In fondo, una sala bassa con sarcofagi aperti. Qualcosa raschia la pietra e vedete occhi gialli.',notes:'Esempio. Tre goblin saccheggiano le tombe, uno scheletro sorveglia l’ingresso.',monsters:[{mid:'goblin',n:3},{mid:'scheletro',n:1}],loot:[{iid:'spada-lunga'},{iid:'scudo'}],exits:[{label:'Risalire alla locanda',to:'locanda'}]}
   }
@@ -547,7 +589,21 @@ async function seedExamples(){
     await saveMapDoc(v);
     const c=mapFromTpl('dungeon','Cripta di esempio',28,18);
     await saveMapDoc(c);
+    await S.db.doc('scenes/villaggio').update({mapId:v.id});
+    await S.db.doc('scenes/cripta').update({mapId:c.id});
+    const nd=(id,type,title,ref,col,row,note)=>({id,type,title,ref:ref||'',note:note||'',x:30+col*260,y:30+row*98,done:false});
+    const ed=(a,b,label)=>({id:rid(),from:a,to:b,label:label||''});
+    const tree={start:'t1',cur:'',nodes:[
+      nd('t1','scena','Arrivo a Valbruma','villaggio',0,0,'Cutscene di apertura.'),
+      nd('t2','mappa','Strada del villaggio',v.id,1,0),
+      nd('t3','scena','','locanda',2,0,'L’oste offre 50 monete d’oro.'),
+      nd('t4','scelta','Cosa fate?','',3,0,'Lascia decidere al gruppo.'),
+      nd('t5','incontro','Nella cripta','cripta',4,1),
+      nd('t6','fine','Fine dell’esempio','',5,0)],
+      edges:[ed('t1','t2'),ed('t2','t3','Entrano in paese'),ed('t3','t4'),ed('t4','t5','Scendere in cantina'),ed('t5','t6','Vittoria'),ed('t4','t6','Ignorare le voci')]};
+    S.tree=tree;await S.db.doc('dm/tree').set(cl(tree));
     if(!M.cur)M.cur=v;
+    if(vis('avventura'))R.avventura();
     toast('Contenuto d’esempio caricato.');
   }catch(e){toast('Non sono riuscito a caricare gli esempi.');}
 }
@@ -561,7 +617,7 @@ function renderGuide(){
   el.replaceChildren(h('section',{class:'card guide'},
     h('div',{class:'row'},h('h2',{class:'grow'},'Primi passi'),h('span',{class:'tag'},done+' di '+steps.length),h('button',{class:'btn sm icon','aria-label':'Nascondi la guida',onclick:()=>{guideOff=true;renderGuide();}},ic('close',16))),
     steps.map(([t,ok,tab])=>h('div',{class:'step'+(ok?' done':'')},h('span',{class:'dot'},ok?ic('check',14):null),h('span',{class:'t grow'},t),ok?null:h('button',{class:'btn sm',onclick:()=>go(tab)},'Vai'))),
-    empty?h('div',{class:'row',style:'margin:10px 0 0'},h('button',{class:'btn teal',onclick:seedExamples},'Carica contenuto d’esempio'),h('span',{class:'muted'},'3 mostri, 6 oggetti, 2 scene e 2 mappe. La locanda si crea da sola quando il gruppo ci entra.')):null));
+    empty?h('div',{class:'row',style:'margin:10px 0 0'},h('button',{class:'btn teal',onclick:seedExamples},'Carica contenuto d’esempio'),h('span',{class:'muted'},'3 mostri, 6 oggetti, 3 scene (con una cutscene), 2 mappe e un albero degli eventi. La locanda si crea da sola quando il gruppo ci entra.')):null));
 }
 
 /* ---------- TAVOLO ---------- */
@@ -572,11 +628,13 @@ function renderTavoloDM(){
   if(!S.isDM||!S.enc)return;
   const enc=S.enc,sc=enc.scene;
   const libScene=sc&&S.scenes.find(x=>x.id===sc.id);
-  const pick=h('select',{class:'in',style:'max-width:260px','aria-label':'Scena da rivelare'},h('option',{value:''},'Scegli una scena…'),S.scenes.map(x=>h('option',{value:x.id},x.title||'Senza titolo')));
+  const pick=h('select',{class:'in',style:'max-width:260px','aria-label':'Scena da rivelare'},h('option',{value:''},'Scegli una scena…'),S.scenes.map(x=>h('option',{value:x.id},(x.title||'Senza titolo')+(x.kind==='cutscene'?' (cutscene)':''))));
   $('#scene').replaceChildren(
+    cutBar(),
     ...sceneBlock(sc),
     libScene&&(libScene.exits||[]).length?h('div',{class:'actions',style:'margin-bottom:10px'},libScene.exits.map(x=>{const t=S.scenes.find(s=>s.id===x.to);return t?h('button',{class:'btn sm',onclick:()=>revealScene(t)},'→ '+(x.label||t.title)):null;})):null,
-    h('div',{class:'row'},pick,h('button',{class:'btn teal sm',onclick:()=>{const s=S.scenes.find(x=>x.id===pick.value);if(s)revealScene(s);else toast('Scegli prima una scena.');}},'Rivela'),sc?h('button',{class:'btn sm',onclick:()=>revealScene(null)},'Nascondi scena'):null)
+    h('div',{class:'row'},pick,h('button',{class:'btn teal sm',onclick:()=>{const s=S.scenes.find(x=>x.id===pick.value);if(s)revealScene(s);else toast('Scegli prima una scena.');}},'Rivela'),sc?h('button',{class:'btn sm',onclick:()=>revealScene(null)},'Nascondi scena'):null),
+    nextSteps()
   );
   const monSel=h('select',{class:'in',style:'max-width:240px','aria-label':'Mostro da aggiungere'},h('option',{value:''},'Aggiungi un mostro…'),S.monsters.map(m=>h('option',{value:m.id},`${m.name} (GS ${m.cr||'?'})`)));
   const cnt=h('input',{class:'in',type:'number',min:'1',max:'12',value:'1',style:'width:4.5em','aria-label':'Numero di mostri'});
@@ -619,6 +677,7 @@ function renderTavoloDM(){
 function renderTavoloPG(){
   if(S.isDM)return;
   const t=S.table||{};
+  renderCut();
   $('#scene').replaceChildren(...sceneBlock(t.scene));
   const toks=t.tokens||[];
   $('#enc').replaceChildren(h('h2',{style:'margin-bottom:10px'},'In scena'),toks.length?h('div',{class:'tokens'},toks.map(k=>h('div',{class:'tok'+(t.active==='mon:'+k.uid?' active':'')},h('img',{src:k.avatar||ph(k.name),alt:''}),h('strong',{},k.name),h('span',{class:'tag '+(k.state==='Sconfitto'?'':'hot')},k.state),(k.conds||[]).map(c=>h('span',{class:'tag'},c))))):h('p',{class:'muted'},'Nessuna creatura visibile al momento.'));
@@ -717,30 +776,45 @@ function itemRow(it,c){
 
 /* ---------- AVVENTURA (DM) ---------- */
 let sd=null;
-const newScene=()=>({title:'',readAloud:'',notes:'',monsters:[],loot:[],exits:[]});
+const newScene=()=>({title:'',kind:'scena',mapId:'',frames:[],readAloud:'',notes:'',monsters:[],loot:[],exits:[]});
 R.avventura=()=>{
   const L=$('#sc-list');if(!L)return;
+  const v=S.advView==='tree'?'tree':'scene';
+  $('#adv-seg').replaceChildren(
+    h('button',{class:'btn sm','aria-pressed':String(v==='scene'),onclick:()=>{S.advView='scene';R.avventura();}},ic('scroll',14),'Scene'),
+    h('button',{class:'btn sm','aria-pressed':String(v==='tree'),onclick:()=>{S.advView='tree';R.avventura();}},ic('branch',14),'Albero degli eventi'));
+  $('#adv-scenes').hidden=v==='tree';$('#adv-tree').hidden=v!=='tree';
+  if(v==='tree'){renderTree();return;}
   L.replaceChildren(
     h('div',{class:'row'},h('h2',{class:'grow'},'Scene'),h('button',{class:'btn primary sm',onclick:()=>{sd=newScene();R.scEd();}},'Nuova scena')),
-    S.scenes.length?S.scenes.map(s=>h('div',{class:'item'},h('div',{class:'grow'},h('strong',{},s.title||'Senza titolo'),h('div',{class:'muted'},`${(s.monsters||[]).length} gruppi di mostri · ${(s.exits||[]).length} uscite`)),h('button',{class:'btn sm',onclick:()=>{sd=cl(s);R.scEd();}},'Apri'))):h('p',{class:'muted'},'Nessuna scena. Crea la prima: una locanda, un corridoio, una caverna.'));
+    S.scenes.length?S.scenes.map(s=>h('div',{class:'item'},h('div',{class:'grow'},h('strong',{},s.title||'Senza titolo'),s.kind==='cutscene'?h('span',{class:'tag cool',style:'margin-left:6px'},'Cutscene'):null,h('div',{class:'muted'},(s.kind==='cutscene'?`${(s.frames||[]).length} inquadrature`:`${(s.monsters||[]).length} gruppi di mostri · ${(s.exits||[]).length} uscite`)+(s.mapId&&libMap(s.mapId)?' · mappa: '+libMap(s.mapId).name:''))),h('button',{class:'btn sm',onclick:()=>{sd=cl(s);R.scEd();}},'Apri'))):h('p',{class:'muted'},'Nessuna scena. Crea la prima: una locanda, un corridoio, una caverna.'));
   if(!$('#sc-ed').childNodes.length)R.scEd();
 };
 R.scEd=()=>{
   const E=$('#sc-ed');if(!E)return;
   if(!sd){E.replaceChildren(h('div',{class:'notice'},'Apri una scena dall’elenco oppure creane una nuova. Ogni scena ha un testo da leggere ai giocatori, note private, mostri, bottino e uscite verso altre scene.'));return;}
   const d=sd;
+  d.kind=d.kind==='cutscene'?'cutscene':'scena';d.mapId=d.mapId||'';d.frames=Array.isArray(d.frames)?d.frames:[];
   const rep=(arr,fn)=>arr.map((x,i)=>fn(x,i));
+  const cut=d.kind==='cutscene';
+  const mapOpts=libList().map(m=>({v:m.id,l:m.name||'Senza nome'}));
   const monOpts=S.monsters.map(m=>({v:m.id,l:`${m.name} (GS ${m.cr||'?'})`}));
   const itOpts=S.items.map(i=>({v:i.id,l:`${i.name} · ${i.kind}`}));
   const scOpts=S.scenes.filter(s=>s.id!==d.id).map(s=>({v:s.id,l:s.title||'Senza titolo'}));
   E.replaceChildren(h('div',{class:'card'},
     h('div',{class:'row'},h('h2',{class:'grow'},d.id?'Modifica scena':'Nuova scena'),
-      d.id?h('button',{class:'btn teal sm',onclick:()=>revealScene({id:d.id,title:d.title,readAloud:d.readAloud})},'Rivela ai giocatori'):null,
-      d.id?h('button',{class:'btn sm',onclick:()=>prepareEncounter(d)},'Prepara incontro'):null),
+      d.id&&cut?h('button',{class:'btn teal sm',onclick:()=>startCutscene(d)},ic('play',14),'Avvia cutscene'):null,
+      d.id&&!cut?h('button',{class:'btn teal sm',onclick:()=>revealScene({id:d.id,title:d.title,readAloud:d.readAloud})},'Rivela ai giocatori'):null,
+      d.id&&!cut?h('button',{class:'btn sm',onclick:()=>prepareEncounter(d)},'Prepara incontro'):null),
     fld('Titolo',bind(d,'title')),h('div',{style:'height:10px'}),
-    fld('Testo da leggere ai giocatori (lo vedono quando riveli la scena)',bindArea(d,'readAloud',5)),h('div',{style:'height:10px'}),
+    h('div',{class:'row'},
+      h('div',{class:'grow'},fld('Tipo',(()=>{const k=bindSel(d,'kind',[{v:'scena',l:'Scena (testo e incontro)'},{v:'cutscene',l:'Cutscene (sequenza per i giocatori)'}],null);k.addEventListener('change',()=>R.scEd());return k;})())),
+      h('div',{class:'grow'},fld('Mappa collegata (si apre quando la scena parte)',bindSel(d,'mapId',mapOpts,'Nessuna mappa')))),
+    d.mapId&&libMap(d.mapId)?h('div',{class:'tools',style:'margin-bottom:8px'},h('button',{class:'btn sm',onclick:()=>{go('mappa');openMap(d.mapId);}},ic('map',14),'Apri la mappa')):null,
+    cut?[h('p',{class:'muted hint'},'I giocatori vedono ogni inquadratura a tutto schermo, con titolo, immagine e testo. Tu avanzi dal Tavolo.'),framesEd(d)]:[
+    fld('Testo da leggere ai giocatori (lo vedono quando riveli la scena)',bindArea(d,'readAloud',5)),h('div',{style:'height:10px'})],
     fld('Note private del DM',bindArea(d,'notes',4)),
-    h('h3',{},'Mostri'),
+    cut?null:[h('h3',{},'Mostri'),
     rep(d.monsters,(x,i)=>h('div',{class:'row'},h('div',{class:'grow'},bindSel(x,'mid',monOpts,'Scegli un mostro')),h('input',{class:'in',type:'number',min:'1',value:x.n||1,style:'width:5em','aria-label':'Quantità',oninput:e=>{x.n=+e.target.value||1;}}),h('button',{class:'btn sm danger',onclick:()=>{d.monsters.splice(i,1);R.scEd();}},'Rimuovi'))),
     h('button',{class:'btn sm',disabled:!monOpts.length,onclick:()=>{d.monsters.push({mid:'',n:1});R.scEd();}},monOpts.length?'Aggiungi mostri':'Crea prima un mostro nel Bestiario'),
     h('h3',{},'Bottino'),
@@ -748,9 +822,27 @@ R.scEd=()=>{
     h('button',{class:'btn sm',disabled:!itOpts.length,onclick:()=>{d.loot.push({iid:''});R.scEd();}},itOpts.length?'Aggiungi bottino':'Crea prima un oggetto nell’archivio'),
     h('h3',{},'Uscite verso altre scene'),
     rep(d.exits,(x,i)=>h('div',{class:'row'},h('div',{class:'grow'},fld('Etichetta',bind(x,'label'))),h('div',{class:'grow'},fld('Porta a',bindSel(x,'to',scOpts,'Scegli una scena'))),h('button',{class:'btn sm danger',onclick:()=>{d.exits.splice(i,1);R.scEd();}},'Rimuovi'))),
-    h('button',{class:'btn sm',onclick:()=>{d.exits.push({label:'',to:''});R.scEd();}},'Aggiungi uscita'),
+    h('button',{class:'btn sm',onclick:()=>{d.exits.push({label:'',to:''});R.scEd();}},'Aggiungi uscita')],
     h('div',{class:'row',style:'margin-top:16px'},h('button',{class:'btn primary',onclick:saveScene},'Salva scena'),d.id?h('button',{class:'btn danger',onclick:delScene},'Elimina'):null)));
 };
+
+function framesEd(d){
+  const mv=(i,k)=>{const j=i+k;if(j<0||j>=d.frames.length)return;[d.frames[i],d.frames[j]]=[d.frames[j],d.frames[i]];R.scEd();};
+  return h('div',{},h('h3',{},'Inquadrature'),
+    d.frames.map((f,i)=>h('div',{class:'pinsp',style:'margin-bottom:8px'},
+      h('div',{class:'row',style:'margin:0'},h('b',{class:'grow'},'Inquadratura '+(i+1)),
+        h('button',{class:'btn sm icon','aria-label':'Sposta su',disabled:i===0,onclick:()=>mv(i,-1)},'↑'),
+        h('button',{class:'btn sm icon','aria-label':'Sposta giù',disabled:i===d.frames.length-1,onclick:()=>mv(i,1)},'↓'),
+        h('button',{class:'btn sm danger',onclick:()=>{d.frames.splice(i,1);R.scEd();}},'Rimuovi')),
+      fld('Titolo (facoltativo)',bind(f,'title')),
+      fld('Testo',bindArea(f,'text',3)),
+      h('div',{class:'row',style:'margin:0'},
+        f.img?h('img',{src:f.img,alt:'',style:'height:56px;border-radius:6px'}):null,
+        h('button',{class:'btn sm',onclick:()=>pickImage(u=>{f.img=u;R.scEd();})},f.img?'Cambia immagine':'Aggiungi immagine'),
+        f.img?h('button',{class:'btn sm',onclick:()=>{f.img='';R.scEd();}},'Togli immagine'):null,
+        h('div',{class:'grow'},bindSel(f,'mood',MOODS.map(([v,l])=>({v,l})),null))))),
+    h('button',{class:'btn sm',disabled:d.frames.length>=12,onclick:()=>{d.frames.push(newFrame());R.scEd();}},ic('plus',14),d.frames.length?'Aggiungi inquadratura':'Aggiungi la prima inquadratura'));
+}
 async function saveScene(){
   if(!sd.title.trim()){toast('Dai un titolo alla scena.');return;}
   const {id,...data}=cl(sd);data.ts=Date.now();
@@ -763,6 +855,329 @@ async function saveScene(){
 async function delScene(){
   if(!sd.id)return;
   try{await S.db.doc('scenes/'+sd.id).delete();sd=null;R.scEd();toast('Scena eliminata.');}catch(e){toast('Eliminazione non riuscita.');}
+}
+
+/* ---------- cutscene, albero degli eventi, collegamento scene-mappe ---------- */
+const MOODS=[['neutro','Neutro'],['dramma','Drammatico'],['mistero','Mistero'],['pericolo','Pericolo'],['calore','Calore']];
+const MOOD_IDS=MOODS.map(m=>m[0]);
+const newFrame=()=>({title:'',text:'',img:'',mood:'neutro'});
+function pickImage(cb,w=640,hh=360){
+  const i=h('input',{type:'file',accept:'image/*'});
+  i.addEventListener('change',()=>{
+    const f=i.files[0];if(!f)return;
+    const url=URL.createObjectURL(f),img=new Image();
+    img.onload=()=>{
+      const cv=document.createElement('canvas');cv.width=w;cv.height=hh;
+      const x=cv.getContext('2d'),r=Math.max(w/img.width,hh/img.height),ww=img.width*r,h2=img.height*r;
+      x.drawImage(img,(w-ww)/2,(hh-h2)/2,ww,h2);URL.revokeObjectURL(url);cb(cv.toDataURL('image/jpeg',0.65));
+    };
+    img.onerror=()=>toast('Immagine non leggibile.');
+    img.src=url;
+  });
+  i.click();
+}
+
+/* ---- cambio mappa guidato dalle scene (sposta il gruppo e la mostra ai giocatori) ---- */
+async function enterMap(id){
+  const d=libMap(id);if(!d){toast('La mappa collegata non esiste più.');return;}
+  if(M.busy)return;M.busy=true;
+  try{
+    clearTimeout(M.timer);
+    const src=M.cur;
+    if(src&&src.id===id){M.live=true;M.liveId=id;await saveMapNow();await publishLive();mapChrome();redraw();return;}
+    const dest=loadMap(d);
+    const movers=src?src.tokens.filter(t=>t.kind==='pc'):[];
+    if(src)src.tokens=src.tokens.filter(t=>t.kind!=='pc');
+    dest.tokens=dest.tokens.filter(t=>!(t.kind==='pc'&&movers.some(q=>q.ref===t.ref)));
+    const cx=dest.spawn?dest.spawn.x:dest.w>>1,cy=dest.spawn?dest.spawn.y:dest.h>>1;
+    if(movers.length){
+      const spots=freeSpots(dest,cx,cy,movers.length);
+      movers.forEach((t,i)=>{const s=spots[i]||[clamp(cx,0,dest.w-1),clamp(cy,0,dest.h-1)];t.x=s[0];t.y=s[1];dest.tokens.push(t);reveal(dest,t.x,t.y,M.vision);});
+    }else if(dest.spawn&&!dest.fog.includes('1'))reveal(dest,cx,cy,M.vision+2);
+    if(src)await saveMapDoc(src);
+    await saveMapDoc(dest);
+    M.cur=dest;M.sel=null;M.selP=null;resetHist();
+    M.live=true;M.liveId=dest.id;await publishLive();
+    mapChrome();redraw();
+  }catch(e){toast('Cambio mappa non riuscito.');}
+  finally{M.busy=false;}
+}
+
+/* ---- cutscene ---- */
+function projCut(enc){
+  const c=enc.cut;if(!c)return null;
+  const sc=S.scenes.find(x=>x.id===c.sid),f=sc&&(sc.frames||[])[c.idx];
+  if(!f)return null;
+  return {sid:sc.id,idx:c.idx,n:sc.frames.length,title:sc.title||'',frame:{title:f.title||'',text:f.text||'',img:f.img||'',mood:MOOD_IDS.includes(f.mood)?f.mood:'neutro'}};
+}
+function startCutscene(sc){
+  const full=S.scenes.find(x=>x.id===sc.id)||sc;
+  if(!(full.frames||[]).length){toast('Questa cutscene non ha inquadrature.');return;}
+  S.enc.cut={sid:full.id,idx:0};
+  if(full.mapId)enterMap(full.mapId);
+  commit();renderTavoloDM();toast('Cutscene avviata: la vedono tutti i giocatori.');
+}
+function cutStep(d){
+  const c=S.enc.cut;if(!c)return;
+  const sc=S.scenes.find(x=>x.id===c.sid),n=sc?(sc.frames||[]).length:0,i=c.idx+d;
+  if(i<0)return;if(i>=n){endCutscene();return;}
+  c.idx=i;commit();renderTavoloDM();
+}
+function endCutscene(){S.enc.cut=null;commit();renderTavoloDM();}
+function cutBar(){
+  const c=S.enc&&S.enc.cut;if(!c)return null;
+  const sc=S.scenes.find(x=>x.id===c.sid),f=sc&&(sc.frames||[])[c.idx];if(!f)return null;
+  return h('div',{class:'pinsp',style:'margin-bottom:12px'},
+    h('div',{class:'row',style:'margin:0'},h('b',{class:'grow'},'Cutscene in corso: '+(sc.title||'')),h('span',{class:'tag'},(c.idx+1)+' / '+sc.frames.length)),
+    f.img?h('img',{src:f.img,alt:'',style:'max-width:100%;max-height:160px;border-radius:8px;object-fit:cover'}):null,
+    f.title?h('strong',{},f.title):null,
+    h('div',{class:'scene-text',style:'margin:0'},f.text||''),
+    h('div',{class:'tools'},
+      h('button',{class:'btn sm',disabled:c.idx===0,onclick:()=>cutStep(-1)},ic('left',14),'Indietro'),
+      h('button',{class:'btn sm primary',onclick:()=>cutStep(1)},c.idx+1>=sc.frames.length?'Chiudi':'Avanti',ic('right',14)),
+      h('button',{class:'btn sm danger',onclick:endCutscene},'Termina')));
+}
+let cutKey='',cutTimer=null;
+function renderCut(){
+  const el=$('#cut');if(!el)return;
+  const c=!S.isDM&&S.table&&S.table.cut;
+  if(!c||!c.frame){el.hidden=true;cutKey='';S.cutHide='';clearInterval(cutTimer);return;}
+  const key=c.sid+':'+c.idx;
+  if(S.cutHide===key){el.hidden=true;return;}
+  if(key===cutKey&&!el.hidden)return;
+  cutKey=key;el.hidden=false;el.dataset.mood=c.frame.mood||'neutro';
+  const full=String(c.frame.text||''),p=h('p',{});
+  el.replaceChildren(
+    c.frame.img?h('img',{class:'cimg',src:c.frame.img,alt:''}):null,
+    c.frame.title?h('h2',{},c.frame.title):null,p,
+    h('div',{class:'cfoot'},
+      h('div',{class:'dots'},Array.from({length:c.n||1},(_,i)=>h('span',{class:i<=c.idx?'on':''}))),
+      h('button',{class:'btn sm',onclick:()=>{S.cutHide=key;renderCut();}},'Nascondi')));
+  clearInterval(cutTimer);
+  if(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)p.textContent=full;
+  else{let i=0;cutTimer=setInterval(()=>{i+=2;p.textContent=full.slice(0,i);if(i>=full.length)clearInterval(cutTimer);},22);}
+}
+
+/* ---- albero degli eventi ---- */
+const NODE_TYPES=['scena','mappa','incontro','scelta','evento','fine'];
+const NT={scena:{l:'Scena',c:'#0C766C',i:'scroll'},cutscene:{l:'Cutscene',c:'#8a5cd0',i:'film'},mappa:{l:'Mappa',c:'#2f6f9e',i:'map'},incontro:{l:'Incontro',c:'#b23b3b',i:'skull'},scelta:{l:'Scelta',c:'#c98a1b',i:'branch'},evento:{l:'Evento',c:'#7a7884',i:'spark'},fine:{l:'Fine',c:'#5b5963',i:'flag'}};
+const NW=190,NH=64,SVGNS='http://www.w3.org/2000/svg';
+function cleanTree(x){
+  if(!obj(x))return null;
+  const nodes=(Array.isArray(x.nodes)?x.nodes:[]).slice(0,200).filter(obj).map(n=>({id:S_(n.id,20)||rid(),type:NODE_TYPES.includes(n.type)?n.type:'evento',title:S_(n.title,100),ref:S_(n.ref,100),note:S_(n.note,1000),x:clamp(N_(n.x,0),0,4000),y:clamp(N_(n.y,0),0,4000),done:!!n.done}));
+  const ids=new Set(nodes.map(n=>n.id));
+  const edges=(Array.isArray(x.edges)?x.edges:[]).slice(0,400).filter(obj).map(e=>({id:S_(e.id,20)||rid(),from:S_(e.from,20),to:S_(e.to,20),label:S_(e.label,100)})).filter(e=>ids.has(e.from)&&ids.has(e.to));
+  return {nodes,edges,cur:ids.has(x.cur)?x.cur:'',start:ids.has(x.start)?x.start:''};
+}
+const nodeById=id=>S.tree.nodes.find(n=>n.id===id);
+const nkind=n=>{if(n.type==='scena'){const s=S.scenes.find(x=>x.id===n.ref);if(s&&s.kind==='cutscene')return 'cutscene';}return n.type;};
+function refName(n){
+  if(!n.ref)return '';
+  if(n.type==='mappa'){const m=libMap(n.ref);return m?(m.name||''):'(mappa mancante)';}
+  const s=S.scenes.find(x=>x.id===n.ref);return s?(s.title||''):'(scena mancante)';
+}
+const nlabel=n=>n.title||refName(n)||NT[nkind(n)].l;
+let treeTimer=null;
+function treeTouch(){S.treeDirty=true;clearTimeout(treeTimer);treeTimer=setTimeout(saveTree,600);}
+async function saveTree(){
+  clearTimeout(treeTimer);S.treeDirty=false;S.treePending=(S.treePending||0)+1;
+  try{await S.db.doc('dm/tree').set(cl(S.tree));}catch(e){toast('Albero degli eventi non salvato.');}
+  finally{S.treePending--;}
+}
+function addNode(type){
+  const T=S.tree,w=S.tv&&S.tv.wrap,k=T.nodes.length;
+  const n={id:rid(),type,title:'',ref:'',note:'',x:(w?w.scrollLeft:0)+30+(k%6)*26,y:(w?w.scrollTop:0)+30+(k%6)*26,done:false};
+  T.nodes.push(n);if(!T.start&&T.nodes.length===1)T.start=n.id;
+  S.tv.sel={k:'n',id:n.id};treeTouch();renderTree();
+}
+function delNode(id){
+  const T=S.tree;T.nodes=T.nodes.filter(n=>n.id!==id);T.edges=T.edges.filter(e=>e.from!==id&&e.to!==id);
+  if(T.cur===id)T.cur='';if(T.start===id)T.start='';S.tv.sel=null;treeTouch();renderTree();
+}
+function autoLayout(){
+  const T=S.tree,ns=T.nodes;if(!ns.length)return;
+  const dep={},q=[];
+  const roots=T.start&&ns.some(x=>x.id===T.start)?[T.start]:ns.filter(x=>!T.edges.some(e=>e.to===x.id)).map(x=>x.id);
+  (roots.length?roots:[ns[0].id]).forEach(id=>{dep[id]=0;q.push(id);});
+  while(q.length){const id=q.shift();for(const e of T.edges)if(e.from===id&&dep[e.to]===undefined){dep[e.to]=dep[id]+1;q.push(e.to);}}
+  const extra=Math.max(-1,...Object.values(dep))+1,rows={};
+  ns.forEach(x=>{if(dep[x.id]===undefined)dep[x.id]=extra;});
+  ns.forEach(x=>{const d=dep[x.id];rows[d]=rows[d]||0;x.x=30+d*(NW+70);x.y=30+rows[d]*(NH+34);rows[d]++;});
+  treeTouch();renderTree();
+}
+async function runNode(n){
+  const sc=n.ref&&S.scenes.find(x=>x.id===n.ref);
+  if(n.type==='scena'){
+    if(!sc){toast('Collega prima una scena a questo nodo.');return;}
+    if(sc.kind==='cutscene')startCutscene(sc);else revealScene(sc);
+  }else if(n.type==='incontro'){
+    if(!sc){toast('Collega prima una scena con dei mostri a questo nodo.');return;}
+    prepareEncounter(sc);if(sc.mapId)enterMap(sc.mapId);
+  }else if(n.type==='mappa'){
+    if(!n.ref||!libMap(n.ref)){toast('Collega prima una mappa a questo nodo.');return;}
+    await enterMap(n.ref);toast('Mappa mostrata ai giocatori.');
+  }
+  S.tree.cur=n.id;n.done=true;treeTouch();
+  if(vis('tavolo'))renderTavoloDM();
+  if(vis('avventura')&&S.advView==='tree')renderTree();
+}
+function nextSteps(){
+  const T=S.tree;if(!T||!T.nodes.length)return null;
+  const cur=T.nodes.find(n=>n.id===T.cur);
+  const open=h('button',{class:'btn sm',onclick:()=>{S.advView='tree';go('avventura');}},ic('branch',14),'Apri albero');
+  if(!cur){
+    const st=T.nodes.find(n=>n.id===T.start);
+    return h('div',{class:'pinsp',style:'margin-top:12px'},h('div',{class:'row',style:'margin:0'},h('b',{class:'grow'},'Albero degli eventi'),open),
+      st?h('div',{class:'tools'},h('button',{class:'btn sm teal',onclick:()=>runNode(st)},ic('play',14),'Inizia: '+nlabel(st))):h('p',{class:'muted hint',style:'margin:0'},'Scegli un nodo di inizio nell’albero.'));
+  }
+  const outs=T.edges.filter(e=>e.from===cur.id).map(e=>({e,n:nodeById(e.to)})).filter(x=>x.n);
+  return h('div',{class:'pinsp',style:'margin-top:12px'},
+    h('div',{class:'row',style:'margin:0'},h('b',{class:'grow'},'Siamo qui: '+nlabel(cur)),open),
+    cur.note?h('p',{class:'muted',style:'margin:0;white-space:pre-wrap'},cur.note):null,
+    outs.length?h('div',{class:'tools'},outs.map(({e,n})=>h('button',{class:'btn sm teal',onclick:()=>runNode(n)},ic('right',14),(e.label?e.label+': ':'')+nlabel(n)))):h('p',{class:'muted hint',style:'margin:0'},cur.type==='fine'?'Fine del percorso.':'Nessun passo successivo collegato.'));
+}
+function sv(tag,at,...kids){
+  const e=document.createElementNS(SVGNS,tag);
+  for(const [k,v] of Object.entries(at||{}))e.setAttribute(k,v);
+  for(const c of kids)if(c!=null)e.append(c);
+  return e;
+}
+function nodeContent(n){
+  const k=nkind(n),t=NT[k],T=S.tree,rn=refName(n);
+  return [h('span',{class:'tk'},ic(t.i,12),t.l,T.cur===n.id?h('span',{class:'bdg'},'Qui'):(T.start===n.id?h('span',{class:'bdg'},'Inizio'):(n.done?h('span',{class:'bdg'},'Fatto'):null))),
+    h('b',{},nlabel(n)),h('small',{},(n.title&&rn)?rn:(n.note||''))];
+}
+function drawEdges(){
+  const tv=S.tv;if(!tv||!tv.svg)return;
+  const T=S.tree,svg=tv.svg;let W=700,H=420;
+  T.nodes.forEach(n=>{W=Math.max(W,n.x+NW+80);H=Math.max(H,n.y+NH+80);});
+  svg.setAttribute('width',W);svg.setAttribute('height',H);tv.tree.style.width=W+'px';tv.tree.style.height=H+'px';
+  svg.replaceChildren(sv('defs',{},sv('marker',{id:'tarrow',viewBox:'0 0 10 10',refX:'9',refY:'5',markerWidth:'8',markerHeight:'8',orient:'auto-start-reverse'},sv('path',{d:'M0,0 L10,5 L0,10z',style:'fill:var(--muted)'}))));
+  for(const e of T.edges){
+    const a=nodeById(e.from),b=nodeById(e.to);if(!a||!b)continue;
+    const ox=a.x+NW,oy=a.y+NH/2,ix=b.x,iy=b.y+NH/2,dx=Math.max(50,Math.abs(ix-ox)/2);
+    const d=`M${ox},${oy} C${ox+dx},${oy} ${ix-dx},${iy} ${ix},${iy}`;
+    const on=tv.sel&&tv.sel.k==='e'&&tv.sel.id===e.id;
+    svg.append(sv('path',{d,fill:'none','marker-end':'url(#tarrow)',style:'stroke:'+(on?'var(--accent)':'var(--muted)')+';stroke-width:'+(on?3:2)}));
+    const hit=sv('path',{d,fill:'none',class:'hit',style:'stroke:transparent;stroke-width:16'});
+    hit.addEventListener('click',()=>{tv.sel={k:'e',id:e.id};drawEdges();markSel();renderTreeInsp();});
+    svg.append(hit);
+    if(e.label){
+      const t=e.label.length>28?e.label.slice(0,27)+'…':e.label;
+      svg.append(sv('text',{x:(ox+ix)/2,y:(oy+iy)/2-6,'text-anchor':'middle',style:'font:600 11px system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--sunk);stroke-width:4px;pointer-events:none'},t));
+    }
+  }
+}
+function markSel(){
+  const tv=S.tv;if(!tv)return;
+  for(const [id,el] of Object.entries(tv.els))el.setAttribute('aria-selected',String(!!(tv.sel&&tv.sel.k==='n'&&tv.sel.id===id)));
+}
+function renderTree(){
+  const host=$('#adv-tree');if(!host)return;
+  const T=S.tree;S.tv=S.tv||{sel:null,connect:''};const tv=S.tv;
+  tv.els={};
+  tv.tree=h('div',{class:'tree'+(tv.connect?' connect':'')});
+  tv.svg=sv('svg',{'aria-hidden':'true'});tv.tree.append(tv.svg);
+  tv.wrap=h('div',{class:'treewrap'},tv.tree);
+  let drag=null;
+  T.nodes.forEach(n=>{
+    const el=h('div',{class:'tnode'+(T.cur===n.id?' cur':'')+(n.done&&T.cur!==n.id?' done':''),role:'button',tabindex:'0','aria-selected':'false',style:`left:${n.x}px;top:${n.y}px;--nc:${NT[nkind(n)].c}`},nodeContent(n));
+    tv.els[n.id]=el;
+    el.addEventListener('pointerdown',ev=>{
+      if(ev.button>0)return;
+      drag={id:n.id,sx:ev.clientX,sy:ev.clientY,ox:n.x,oy:n.y,moved:false};
+      try{el.setPointerCapture(ev.pointerId);}catch(_){}
+    });
+    el.addEventListener('pointermove',ev=>{
+      if(!drag||drag.id!==n.id)return;
+      const dx=ev.clientX-drag.sx,dy=ev.clientY-drag.sy;
+      if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+      drag.moved=true;tv.drag=true;
+      n.x=clamp(drag.ox+dx,0,4000);n.y=clamp(drag.oy+dy,0,4000);
+      el.style.left=n.x+'px';el.style.top=n.y+'px';
+      if(!tv.raf)tv.raf=requestAnimationFrame(()=>{tv.raf=0;drawEdges();});
+    });
+    const up=()=>{
+      if(!drag||drag.id!==n.id)return;
+      const moved=drag.moved;drag=null;tv.drag=false;
+      if(moved){treeTouch();drawEdges();return;}
+      if(tv.connect&&tv.connect!==n.id){
+        const from=tv.connect;tv.connect='';
+        let e=T.edges.find(x=>x.from===from&&x.to===n.id);
+        if(!e){e={id:rid(),from,to:n.id,label:''};T.edges.push(e);treeTouch();}
+        tv.sel={k:'e',id:e.id};renderTree();return;
+      }
+      tv.connect='';tv.sel={k:'n',id:n.id};tv.tree.classList.remove('connect');drawEdges();markSel();renderTreeInsp();
+    };
+    el.addEventListener('pointerup',up);
+    el.addEventListener('pointercancel',()=>{drag=null;tv.drag=false;});
+    el.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();tv.sel={k:'n',id:n.id};markSel();renderTreeInsp();}});
+    tv.tree.append(el);
+  });
+  const addBtns=NODE_TYPES.map(t=>h('button',{class:'btn sm',onclick:()=>addNode(t)},ic(NT[t].i,14),NT[t].l));
+  tv.insp=h('div',{});
+  host.replaceChildren(
+    h('div',{class:'card'},
+      h('div',{class:'row'},h('h2',{class:'grow'},'Albero degli eventi'),h('button',{class:'btn sm',onclick:autoLayout},'Ordina'),
+        T.cur?h('button',{class:'btn sm',onclick:()=>{T.cur='';treeTouch();renderTree();}},'Ricomincia dall’inizio'):null),
+      h('p',{class:'muted',style:'margin:0 0 10px'},'Disegna il percorso dell’avventura: scene, cutscene, mappe, incontri e scelte. Dal Tavolo vedi i passi successivi e li avvii con un tocco: la scena si rivela, la cutscene parte e la mappa collegata si apre da sola.'),
+      h('div',{class:'row',style:'margin:0'},h('span',{class:'muted'},'Aggiungi'),addBtns)),
+    tv.wrap,tv.insp);
+  if(!T.nodes.length)tv.tree.append(h('div',{class:'muted',style:'position:absolute;left:24px;top:24px;max-width:340px'},'Nessun nodo ancora. Aggiungi una scena, una cutscene o una mappa dai pulsanti qui sopra, poi collegali.'));
+  drawEdges();markSel();renderTreeInsp();
+}
+function renderTreeInsp(){
+  const tv=S.tv,box=tv&&tv.insp;if(!box)return;
+  const T=S.tree,sel=tv.sel;
+  if(!sel){box.replaceChildren(h('p',{class:'muted',style:'margin:8px 0 0'},'Seleziona un nodo o una freccia per modificarli. Trascina i nodi per spostarli.'));return;}
+  if(sel.k==='e'){
+    const e=T.edges.find(x=>x.id===sel.id);if(!e){tv.sel=null;renderTreeInsp();return;}
+    const a=nodeById(e.from),b=nodeById(e.to);
+    const lab=h('input',{class:'in',value:e.label,maxlength:'100',placeholder:'Es. Se aprono la porta'});
+    lab.addEventListener('input',()=>{e.label=lab.value;treeTouch();drawEdges();});
+    box.replaceChildren(h('div',{class:'pinsp',style:'margin-top:10px'},h('b',{},'Collegamento'),h('div',{class:'muted'},nlabel(a)+' → '+nlabel(b)),
+      h('label',{class:'f'},'Etichetta (cosa fa scattare il passaggio)',lab),
+      h('div',{class:'tools'},h('button',{class:'btn sm danger',onclick:()=>{T.edges=T.edges.filter(x=>x.id!==e.id);tv.sel=null;treeTouch();renderTree();}},'Elimina collegamento'))));
+    return;
+  }
+  const n=nodeById(sel.id);if(!n){tv.sel=null;renderTreeInsp();return;}
+  const refresh=()=>{const el=tv.els[n.id];if(el){el.replaceChildren(...nodeContent(n));el.style.setProperty('--nc',NT[nkind(n)].c);}drawEdges();};
+  const ti=h('input',{class:'in',value:n.title,maxlength:'100',placeholder:nlabel(n),'aria-label':'Titolo del nodo'});
+  ti.addEventListener('input',()=>{n.title=ti.value;treeTouch();refresh();});
+  const note=h('textarea',{class:'in',rows:'3',maxlength:'1000','aria-label':'Appunti'},n.note||'');
+  note.addEventListener('input',()=>{n.note=note.value;treeTouch();refresh();});
+  let link=null;
+  if(n.type==='scena'||n.type==='incontro'){
+    const opts=S.scenes.map(s=>({v:s.id,l:(s.title||'Senza titolo')+(s.kind==='cutscene'?' (cutscene)':'')}));
+    const s=bindSel(n,'ref',opts,opts.length?'Scegli una scena…':'Nessuna scena: creane una');
+    s.addEventListener('change',()=>{treeTouch();refresh();renderTreeInsp();});
+    link=h('label',{class:'f'},n.type==='incontro'?'Scena con i mostri':'Scena o cutscene',s);
+  }else if(n.type==='mappa'){
+    const opts=libList().map(m=>({v:m.id,l:m.name||'Senza nome'}));
+    const s=bindSel(n,'ref',opts,opts.length?'Scegli una mappa…':'Nessuna mappa: creane una');
+    s.addEventListener('change',()=>{treeTouch();refresh();renderTreeInsp();});
+    link=h('label',{class:'f'},'Mappa da mostrare',s);
+  }
+  const outs=T.edges.filter(e=>e.from===n.id);
+  const hasRef=!!(n.ref&&(n.type==='mappa'?libMap(n.ref):S.scenes.find(x=>x.id===n.ref)));
+  box.replaceChildren(h('div',{class:'pinsp',style:'margin-top:10px'},
+    h('div',{class:'row',style:'margin:0'},h('b',{class:'grow'},NT[nkind(n)].l),T.cur===n.id?h('span',{class:'tag cool'},'Siamo qui'):null),
+    h('label',{class:'f'},'Titolo',ti),link,
+    h('label',{class:'f'},'Appunti per il DM (li vedi al Tavolo quando arrivi qui)',note),
+    h('div',{class:'tools'},
+      h('button',{class:'btn sm teal',onclick:()=>runNode(n)},ic('play',14),'Vai qui ora'),
+      h('button',{class:'btn sm',onclick:()=>{tv.connect=n.id;tv.tree.classList.add('connect');toast('Tocca il nodo di destinazione. Annulla con Esc.');}},ic('link',14),'Collega a…'),
+      T.start===n.id?null:h('button',{class:'btn sm',onclick:()=>{T.start=n.id;treeTouch();renderTree();}},'Imposta come inizio'),
+      hasRef?h('button',{class:'btn sm',onclick:()=>{
+        if(n.type==='mappa'){go('mappa');openMap(n.ref);}
+        else{const s=S.scenes.find(x=>x.id===n.ref);if(s){sd=cl(s);S.advView='scene';go('avventura');R.scEd();}}
+      }},'Apri '+(n.type==='mappa'?'mappa':'scena')):null,
+      h('button',{class:'btn sm danger',onclick:()=>delNode(n.id)},'Elimina nodo')),
+    outs.length?h('div',{class:'stack',style:'gap:6px'},h('b',{class:'muted'},'Passi successivi'),outs.map(e=>{
+      const t=nodeById(e.to),li=h('input',{class:'in',value:e.label,maxlength:'100',placeholder:'Etichetta','aria-label':'Etichetta del collegamento',style:'flex:1 1 140px;width:auto'});
+      li.addEventListener('input',()=>{e.label=li.value;treeTouch();drawEdges();});
+      return h('div',{class:'row',style:'margin:0'},li,h('span',{class:'muted'},'→ '+nlabel(t)),h('button',{class:'btn sm danger','aria-label':'Elimina collegamento',onclick:()=>{T.edges=T.edges.filter(x=>x.id!==e.id);treeTouch();renderTree();}},ic('close',14)));
+    })):null));
 }
 
 /* ---------- BESTIARIO (DM) ---------- */
@@ -1583,7 +1998,7 @@ function exportMapPNG(){
 }
 function exportMapJSON(){const m=M.cur;if(!m)return;download(fname(m.name,'.json'),JSON.stringify({forgia:1,type:'map',map:mapDoc(m)}));}
 function exportCampaign(){
-  download(fname('campagna '+(S.camp?S.camp.name:'forgia'),'.json'),JSON.stringify({forgia:1,type:'campaign',exportedAt:new Date().toISOString(),monsters:S.monsters,items:S.items,scenes:S.scenes,maps:libList()}));
+  download(fname('campagna '+(S.camp?S.camp.name:'forgia'),'.json'),JSON.stringify({forgia:1,type:'campaign',exportedAt:new Date().toISOString(),monsters:S.monsters,items:S.items,scenes:S.scenes,maps:libList(),tree:S.tree}));
 }
 const S_=(v,n=500)=>typeof v==='string'?v.slice(0,n):'';
 const N_=(v,d=0)=>(v!==null&&v!==''&&Number.isFinite(+v))?+v:d;
@@ -1603,7 +2018,8 @@ function cleanItem(x){
 }
 function cleanScene(x){
   if(!obj(x)||!S_(x.title))return null;const arr=a=>(Array.isArray(a)?a:[]).slice(0,40).filter(obj);
-  return {title:S_(x.title,120),readAloud:S_(x.readAloud,6000),notes:S_(x.notes,6000),
+  const frames=arr(x.frames).slice(0,12).map(f=>({title:S_(f.title,120),text:S_(f.text,3000),img:AV_(f.img),mood:MOOD_IDS.includes(f.mood)?f.mood:'neutro'}));
+  return {title:S_(x.title,120),kind:x.kind==='cutscene'?'cutscene':'scena',mapId:S_(x.mapId,100),frames,readAloud:S_(x.readAloud,6000),notes:S_(x.notes,6000),
     monsters:arr(x.monsters).map(q=>({mid:S_(q.mid,100),n:clamp(N_(q.n,1),1,50)})),
     loot:arr(x.loot).map(q=>({iid:S_(q.iid,100)})),exits:arr(x.exits).map(q=>({label:S_(q.label,100),to:S_(q.to,100)})),ts:Date.now()};
 }
@@ -1631,6 +2047,8 @@ async function importData(j){
         if(id)await S.db.doc(c+'/'+id).set(d);else await S.db.collection(c).add(d);n++;
       }
     }
+    const t=cleanTree(j.tree);
+    if(t&&t.nodes.length){S.tree=t;await S.db.doc('dm/tree').set(cl(t));n++;if(vis('avventura'))R.avventura();}
   }else throw new Error('tipo');
   M.cache={};
   toast(n+(n===1?' elemento importato.':' elementi importati.'));
@@ -2126,11 +2544,12 @@ function buildShell(){
       h('aside',{class:'stack'},h('section',{class:'card',id:'party'}),h('section',{class:'card',id:'log'})))),
     h('section',{id:'main-mappa',hidden:true}),
     S.isDM?[
-      h('section',{id:'main-avventura',hidden:true},h('div',{class:'cols2'},h('div',{class:'card',id:'sc-list'}),h('div',{id:'sc-ed'}))),
+      h('section',{id:'main-avventura',hidden:true},h('div',{class:'row'},h('div',{class:'seg',id:'adv-seg'})),h('div',{id:'adv-scenes'},h('div',{class:'cols2'},h('div',{class:'card',id:'sc-list'}),h('div',{id:'sc-ed'}))),h('div',{id:'adv-tree',hidden:true})),
       h('section',{id:'main-mostri',hidden:true},h('div',{class:'cols2'},h('div',{class:'card',id:'mo-list'}),h('div',{id:'mo-ed'}))),
       h('section',{id:'main-archivio',hidden:true},h('div',{class:'cols2'},h('div',{class:'card',id:'it-list'}),h('div',{id:'it-ed'}))),
       h('section',{id:'main-giocatori',hidden:true})
     ]:h('section',{id:'main-scheda',hidden:true}),
+    h('div',{id:'cut',class:'cut',hidden:true,role:'dialog','aria-label':'Cutscene'}),
     h('div',{class:'dock'},
       h('section',{class:'dice-panel',id:'dice',hidden:true,'aria-label':'Dadi'},buildDice()),
       h('button',{class:'fab',id:'fab','aria-label':'Apri i dadi','aria-expanded':'false',title:'Dadi',onclick:()=>toggleDice()},ic('d20',30))),
@@ -2162,7 +2581,7 @@ async function start(){
     /* pagina esportata e aperta come file: funziona da sola, con i dati salvati nel browser */
     S.local=true;S.isDM=true;S.uid='local';S.db=localDb(S.camp?S.camp.key:'forgia:v1');
   }
-  if(S.isDM)S.enc=emptyEnc();
+  if(S.isDM){S.enc=emptyEnc();S.tree=emptyTree();}
   buildShell();renderLast();
   if(!S.db){
     $('#main-tavolo').replaceChildren(h('div',{class:'notice'},'Questa pagina ha bisogno dell’archivio condiviso di Claude per funzionare. Aprila dal link di condivisione, con il tuo account, e il tavolo si collegherà.'));
@@ -2177,7 +2596,7 @@ async function start(){
     if(prev&&S.live&&prev.mid!==S.live.mid){M.pos=null;M.psel=false;toast('Nuova area: '+(S.live.name||'mappa'));}
     if(vis('mappa'))R.mappa();
   },err);
-  db.doc('table/state').onSnapshot(s=>{ok();S.table=s.exists?cl(s.data()):null;if(!S.isDM&&vis('tavolo'))renderTavoloPG();},err);
+  db.doc('table/state').onSnapshot(s=>{ok();S.table=s.exists?cl(s.data()):null;if(!S.isDM){renderCut();if(vis('tavolo'))renderTavoloPG();}},err);
   db.collection('rolls').orderBy('ts','desc').limit(30).onSnapshot(s=>{S.rolls=s.docs.map(d=>d.data());if(vis('tavolo'))renderLog();},err);
   db.collection('characters').onSnapshot(s=>{
     S.chars={};s.docs.forEach(d=>{S.chars[d.id]=cl(d.data());});
@@ -2207,6 +2626,14 @@ async function start(){
         M.lastMove[d.id]=ts;M.applyMove(d.id,v);
       }
     },err);
+    db.doc('dm/tree').onSnapshot(s=>{
+      if(S.treePending>0||S.treeDirty)return;
+      const nt=(s.exists&&cleanTree(s.data()))||emptyTree();
+      if(JSON.stringify(nt)===JSON.stringify(S.tree))return;
+      S.tree=nt;
+      if(vis('avventura')&&S.advView==='tree'&&!(S.tv&&S.tv.drag))renderTree();
+      if(vis('tavolo'))renderTavoloDM();
+    },err);
     db.doc('dm/encounter').onSnapshot(s=>{
       if(S.pending>0)return;
       S.enc=s.exists?Object.assign(emptyEnc(),cl(s.data())):emptyEnc();
@@ -2217,6 +2644,7 @@ async function start(){
   if(S.local&&S.camp&&S.camp.roomOn&&!S.roomEs)startRoom();
 }
 document.addEventListener('keydown',onKey);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.tv&&S.tv.connect){S.tv.connect='';if(S.tv.tree)S.tv.tree.classList.remove('connect');}});
 const boot=()=>start().catch(e=>{$('#app').replaceChildren(h('div',{class:'notice'},'Non riesco a collegarmi al tavolo: '+(e&&e.message||e)));});
 if(window.claude&&typeof claude.use==='function')boot();else showLanding();
 })();
